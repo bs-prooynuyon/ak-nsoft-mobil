@@ -16,7 +16,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",Roboto,"Helv
 button{font:inherit;border:0;cursor:pointer;color:inherit;background:none}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .head{background:var(--blue);color:#fff;padding:14px 16px 16px;border-radius:0 0 22px 22px}
-.cust{font-size:14px;opacity:.85;display:flex;justify-content:space-between}
+.cust{font-size:14px;opacity:.85;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .total{font-size:40px;font-weight:700;letter-spacing:-.5px;margin:2px 0 6px}
 .ratio{display:flex;justify-content:space-between;align-items:center;background:var(--blue2);border-radius:12px;padding:8px 12px;font-size:14px}
 .ratio b{font-size:20px}
@@ -80,15 +80,21 @@ video{width:100%;border-radius:14px;background:#000;max-height:260px}
 
 <section class="tab on" id="t1">
   <div class="head">
-    <div class="cust"><span>Müşteri: GENEL Müşteri</span><button id="setBtn" class="pill" aria-label="Ara program ayarları"><span id="stat">Demo</span> ⚙</button></div>
+    <div class="cust">
+      <span>Müşteri: GENEL Müşteri</span>
+      <div style="display:flex;gap:6px">
+        <button id="refBtn" class="pill" aria-label="Listeyi yenile">↻ Yenile</button>
+        <button id="setBtn" class="pill" aria-label="Ara program ayarları"><span id="stat">Demo</span> ⚙</button>
+      </div>
+    </div>
     <div class="total" id="total">0,00 TL</div>
     <div class="ratio"><span>Top. Ürün Miktarı/Sayısı</span><b id="ratio">0 / 0</b></div>
   </div>
   <div class="scan">
-    <input id="bc" inputmode="numeric" placeholder="Barkod yazın" autocomplete="off">
+    <input id="bc" placeholder="Tekli veya çoklu barkod okutun" autocomplete="off">
     <button class="cam" id="camBtn" aria-label="Kamera ile okut">📷</button>
   </div>
-  <div class="msg" id="msg">Örnek barkod: 8680508952371</div>
+  <div class="msg" id="msg">Tek barkodda 4-5 ürün varsa otomatik ayrıştırılır.</div>
   <div class="scroll" id="cart"></div>
   <div class="bar">
     <button class="btn" id="findBtn">Stok Bul</button>
@@ -129,7 +135,7 @@ video{width:100%;border-radius:14px;background:#000;max-height:260px}
 
 <div class="sheet" id="camSheet"><div style="padding:16px">
   <video id="vid" playsinline muted></video>
-  <p class="cap" id="camNote">Barkodu kameraya tutun.</p>
+  <p class="cap" id="camNote">Barkodu veya çoklu karekodu kameraya tutun.</p>
   <button class="btn" id="camClose" style="width:100%">Kamerayı kapat</button>
 </div></div>
 
@@ -158,18 +164,9 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const tl=v=>v.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
 const cart={}, queue={}; let filter="today", sel=null, toastT;
 const find=b=>P.find(x=>x.b===b);
-function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),2200)}
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),2400)}
 function say(m,e){const x=$("#msg");x.textContent=m;x.className="msg"+(e?" err":"")}
 
-function barcodeSVG(code){
-  let x=6,out="";const bars=[];
-  bars.push(1,1,1);
-  for(const ch of code){const d=+ch||0;[1+(d%3),1+((d*7+1)%2),1+((d+2)%3),1+((d*3)%2)].forEach(w=>bars.push(w))}
-  bars.push(1,1,1);
-  const total=bars.reduce((a,b)=>a+b,0)+12;
-  bars.forEach((w,i)=>{if(i%2===0)out+=`<rect x="${x}" y="0" width="${w}" height="40" fill="#000"/>`;x+=w});
-  return `<svg viewBox="0 0 ${total} 40" preserveAspectRatio="none" aria-hidden="true">${out}</svg>`;
-}
 function ean(code){
   if(!/^\d{13}$/.test(code))return "";
   const L=["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
@@ -188,19 +185,52 @@ function label(p){
   return `<div class="lbl"><div class="n">${p.n}</div><div class="p">${a},${c}<span>TL</span></div><div class="d">${p.d}</div><div class="bc">${ean(p.b)}<div class="no">${p.b[0]} ${p.b.slice(1)}</div></div></div>`;
 }
 
-/* Sepet */
-function addCode(code){
-  code=code.trim(); if(!code)return;
-  const p=find(code);
-  if(!p){say("Ürün bulunamadı: "+code,true);return}
-  cart[code]=(cart[code]||0)+1; say(p.n+" sepete eklendi."); renderCart();
+/* Tek barkod içindeki 4-5 birleşik barkodu ayrıştır */
+function splitBarcodes(raw){
+  raw=(raw||"").trim();
+  if(!raw)return [];
+  const parts=raw.split(/[|\-,;/\s\r\n]+/).map(s=>s.trim()).filter(Boolean);
+  const out=[];
+  for(const p of parts){
+    if(/^\d+$/.test(p) && p.length>=26 && p.length%13===0){
+      for(let i=0;i<p.length;i+=13) out.push(p.slice(i,i+13));
+    }else{
+      out.push(p);
+    }
+  }
+  return out;
 }
+
+/* Sepet */
+function addCode(raw){
+  const codes=splitBarcodes(raw);
+  if(!codes.length)return;
+  const added=[], missing=[];
+  for(const code of codes){
+    const p=find(code);
+    if(p){
+      cart[code]=(cart[code]||0)+1;
+      added.push(p.n);
+    }else{
+      missing.push(code);
+    }
+  }
+  renderCart();
+  if(added.length && !missing.length){
+    say(added.length===1 ? added[0]+" sepete eklendi." : `${added.length} ürün birden sepete eklendi.`);
+  }else if(added.length && missing.length){
+    say(`${added.length} ürün eklendi, bulunamayanlar: ${missing.join(", ")}`,true);
+  }else{
+    say("Ürün bulunamadı: "+missing.join(", "),true);
+  }
+}
+
 function renderCart(){
   const keys=Object.keys(cart); let sum=0,qty=0;
   $("#cart").innerHTML=keys.length?keys.map(k=>{const p=find(k),q=cart[k];sum+=p.p*q;qty+=q;
     return `<div class="item"><div class="t"><div class="name">${p.n}</div><div class="sub">${p.b} · ${tl(p.p)} TL</div></div>
     <div class="step"><button data-a="-" data-k="${k}" aria-label="Azalt">−</button><span>${q}</span><button data-a="+" data-k="${k}" aria-label="Artır">+</button></div>
-    <div class="sum">${tl(p.p*q)}</div></div>`}).join(""):`<div class="empty">Sepet boş. Barkod yazın veya kameraya basın.</div>`;
+    <div class="sum">${tl(p.p*q)}</div></div>`}).join(""):`<div class="empty">Sepet boş. Tekli veya çoklu barkod okutun.</div>`;
   $("#total").textContent=tl(sum)+" TL"; $("#ratio").textContent=qty+" / "+keys.length;
 }
 $("#cart").onclick=e=>{const b=e.target.closest("button");if(!b)return;const k=b.dataset.k;
@@ -212,7 +242,7 @@ $("#clearBtn").onclick=()=>{Object.keys(cart).forEach(k=>delete cart[k]);renderC
 function foundList(){
   const q=$("#q1").value.toLocaleLowerCase("tr-TR");
   const r=P.filter(p=>!q||p.n.toLocaleLowerCase("tr-TR").includes(q)||p.b.includes(q));
-  $("#found").innerHTML=r.map(p=>`<div class="item"><div class="t"><div class="name">${p.n}</div><div class="sub">${p.b}</div></div><div class="price">${tl(p.p)} TL</div><button class="btn pri" style="flex:none;width:76px;height:44px" data-b="${p.b}">Ekle</button></div>`).join("")||`<div class="empty">Eşleşen ürün yok.</div>`;
+  $("#found").innerHTML=r.slice(0,100).map(p=>`<div class="item"><div class="t"><div class="name">${p.n}</div><div class="sub">${p.b}</div></div><div class="price">${tl(p.p)} TL</div><button class="btn pri" style="flex:none;width:76px;height:44px" data-b="${p.b}">Ekle</button></div>`).join("")||`<div class="empty">Eşleşen ürün yok.</div>`;
 }
 $("#findBtn").onclick=()=>{$("#sheet").classList.add("on");foundList();$("#q1").focus()};
 $("#closeS").onclick=()=>$("#sheet").classList.remove("on");
@@ -229,7 +259,10 @@ async function openCam(){
       if(pr.camera!=="granted"&&pr.camera!=="limited"){toast("Kamera izni gerekli. Telefon ayarlarından izin verin.");return}
       try{const a=await BS.isGoogleBarcodeScannerModuleAvailable();if(!a.available){toast("Okuyucu modülü indiriliyor, birkaç saniye sonra tekrar deneyin.");await BS.installGoogleBarcodeScannerModule();return}}catch(e){}
       const r=await BS.scan();
-      if(r.barcodes&&r.barcodes[0])addCode(r.barcodes[0].rawValue);
+      if(r.barcodes&&r.barcodes.length){
+        const raw=r.barcodes.map(x=>x.rawValue).join("|");
+        addCode(raw);
+      }
     }catch(e){toast("Okuma tamamlanmadı. Barkodu elle yazabilirsiniz.")}
     return;
   }
@@ -238,8 +271,8 @@ async function openCam(){
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
     const v=$("#vid");v.srcObject=stream;await v.play();
-    const det=new BarcodeDetector({formats:["ean_13","ean_8","code_128","upc_a"]});
-    loop=setInterval(async()=>{try{const r=await det.detect(v);if(r[0]){addCode(r[0].rawValue);closeCam()}}catch(e){}},400);
+    const det=new BarcodeDetector({formats:["ean_13","ean_8","code_128","upc_a","qr_code","data_matrix"]});
+    loop=setInterval(async()=>{try{const r=await det.detect(v);if(r.length){addCode(r.map(x=>x.rawValue).join("|"));closeCam()}}catch(e){}},400);
   }catch(e){$("#camNote").textContent="Kamera açılamadı. İzin verin veya barkodu elle yazın."}
 }
 function closeCam(){clearInterval(loop);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("#camSheet").classList.remove("on")}
@@ -249,7 +282,7 @@ $("#camBtn").onclick=openCam;$("#camClose").onclick=closeCam;
 function renderAll(){
   const q=$("#q2").value.toLocaleLowerCase("tr-TR");
   const r=P.filter(p=>!q||p.n.toLocaleLowerCase("tr-TR").includes(q)||p.b.includes(q));
-  $("#all").innerHTML=r.map(p=>{const n=queue[p.b]||0;
+  $("#all").innerHTML=r.slice(0,150).map(p=>{const n=queue[p.b]||0;
    return `<div class="item"><div class="t"><div class="name">${p.n}</div><div class="sub">${p.b}</div><div class="sub">${tl(p.p)} TL</div></div>
    <div class="step"><button data-a="-" data-k="${p.b}" aria-label="Etiket adedini azalt">−</button><span>${n}</span><button data-a="+" data-k="${p.b}" aria-label="Etiket adedini artır">+</button></div></div>`}).join("")||`<div class="empty">Eşleşen ürün yok.</div>`;
   $("#qn").textContent=Object.values(queue).reduce((a,b)=>a+b,0);
@@ -269,7 +302,7 @@ function changed(){
 }
 function renderChg(){
   const r=changed(); if(sel&&!r.find(p=>p.b===sel))sel=null; if(!sel&&r[0])sel=r[0].b;
-  $("#chg").innerHTML=r.map(p=>{const up=p.p>p.o;
+  $("#chg").innerHTML=r.slice(0,150).map(p=>{const up=p.p>p.o;
    return `<div class="item ${p.b===sel?"sel":""}" data-b="${p.b}"><div class="t"><div class="name">${p.n}</div><div class="sub">${p.day>=999?"Yeni ürün":p.day===0?"Bugün":p.day+" gün önce"}</div>
    ${p.pr?'<span class="tag ok">Etiket basıldı</span>':'<span class="tag">Etiket basılmadı</span>'}</div>
    <div class="price">${tl(p.p)} TL${p.p!==p.o?`<div class="${up?"up":"down"}">${up?"▲":"▼"} eski ${tl(p.o)}</div>`:""}</div></div>`}).join("")||`<div class="empty">Bu filtrede ürün yok.</div>`;
@@ -295,21 +328,24 @@ async function api(path,opt){
   }finally{clearTimeout(t)}
 }
 function setStat(t,ok){$("#stat").textContent=t;$("#setBtn").classList.toggle("ok",!!ok)}
-async function sync(){
-  if(!cfg.url){live=false;P=DEMO;setStat("Demo",false);return false}
+async function sync(manuel=false){
+  if(!cfg.url){live=false;P=DEMO;setStat("Demo",false);if(manuel)toast("Önce ⚙ kısmından ara program adresini girin.");return false}
   try{
     const r=await api("/urunler");
     P=r.map(u=>({b:u.barkod,n:u.ad,d:u.aciklama||"",p:u.fiyat,o:u.eski==null?u.fiyat:u.eski,day:u.gun==null?999:u.gun,pr:!!u.basildi}));
     live=true;setStat("Bağlı · "+P.length,true);
     Object.keys(cart).forEach(k=>{if(!find(k))delete cart[k]});
-    renderCart();renderAll();renderChg();return true;
-  }catch(e){live=false;setStat("Bağlantı yok",false);return false}
+    renderCart();renderAll();renderChg();
+    if(manuel)toast("Liste güncellendi ("+P.length+" barkod)");
+    return true;
+  }catch(e){live=false;setStat("Bağlantı yok",false);if(manuel)toast("Ara programa ulaşılamadı.");return false}
 }
 async function basTek(b,adet){
   if(!live){toast("Demo: ara programa bağlı değil, yazdırılmadı.");return false}
   try{const r=await api("/yazdir",{method:"POST",body:JSON.stringify({barkod:b,adet:adet})});if(r.durum==="yazdirildi")find(b).pr=true;return r.durum||"bekliyor"}
   catch(e){toast("Yazdırılamadı: "+e.message);return false}
 }
+$("#refBtn").onclick=()=>sync(true);
 $("#setBtn").onclick=()=>{$("#sUrl").value=cfg.url;$("#sTok").value=cfg.token;$("#setSheet").classList.add("on")};
 $("#sClose").onclick=()=>$("#setSheet").classList.remove("on");
 $("#sSave").onclick=async()=>{
@@ -327,7 +363,7 @@ $(".nav").onclick=e=>{const b=e.target.closest("button");if(!b)return;
   $$(".tab").forEach(t=>t.classList.toggle("on",t.id===b.dataset.t));
   if(b.dataset.t==="t2")renderAll(); if(b.dataset.t==="t3")renderChg()};
 
-renderCart();sync();setInterval(()=>{if(cfg.url&&!document.hidden)sync()},60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
+renderCart();sync();
 </script>
 </body>
 </html>
