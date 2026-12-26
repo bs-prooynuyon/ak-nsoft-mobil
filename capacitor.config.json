@@ -1,0 +1,6 @@
+{
+  "appId": "com.magaza.wolvoxetiket",
+  "appName": "Hızlı Fiyat",
+  "webDir": "www",
+  "server": { "androidScheme": "http", "cleartext": true }
+}
